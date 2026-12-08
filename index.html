@@ -128,6 +128,27 @@
   .chips { display:flex; gap:6px; flex-wrap:wrap; } .chips .tag { margin:0; }
   .qa { padding:8px 0; border-bottom:1px solid var(--line); } .qa:last-child { border:0; }
   .qa small { color:var(--muted); display:block; } .qa div { overflow-wrap:anywhere; }
+  /* dossiê do lead */
+  .dos { display:flex; flex-direction:column; gap:10px; }
+  .dos-topo { display:flex; gap:10px; align-items:flex-start; } .dos-topo .grow { flex:1; min-width:0; }
+  .dos-ver { display:inline-block; font-weight:700; font-size:12px; border-radius:6px; padding:3px 9px; }
+  .dos-ver.ok { background:#dcfce7; color:#166534; } .dos-ver.warn { background:#fef3c7; color:#92400e; } .dos-ver.bad { background:#fee2e2; color:#991b1b; }
+  .dos-nota { font-weight:800; font-size:26px; line-height:1; } .dos-nota small { font-size:12px; color:var(--muted); font-weight:400; }
+  .dos-frase { font-weight:700; overflow-wrap:anywhere; }
+  .dos-bloco { border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:4px; overflow-wrap:anywhere; }
+  .dos-bloco h4 { margin:0 0 4px; font-size:13px; }
+  .dos .ok { color:var(--ok); } .dos .warn { color:var(--warn); } .dos .bad { color:var(--bad); }
+  .dos-check { display:grid; grid-template-columns:16px 1fr auto; gap:6px; align-items:baseline; } .dos-check small { color:var(--muted); text-align:right; }
+  .dos-crit { display:grid; grid-template-columns:110px 1fr 40px; gap:8px; align-items:center; font-size:12px; } .dos-crit small { text-align:right; color:var(--muted); }
+  .dos-barra { height:6px; border-radius:3px; background:var(--line); overflow:hidden; } .dos-barra i { display:block; height:100%; background:var(--ok); }
+  .dos-tipo { font-size:11px; border:1px solid var(--line); border-radius:4px; padding:0 5px; color:var(--muted); } .dos-tipo.hip { color:var(--warn); border-color:#f3d9a4; }
+  .dos-msg { white-space:pre-wrap; background:#fbf7ee; border:1px solid #efe2c4; border-radius:8px; padding:10px; overflow-wrap:anywhere; }
+  .dos .linha { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .dos button.btn.dos-tom.on { background:var(--text); color:#fff; border-color:var(--text); }
+  .dos details { border-top:1px solid var(--line); padding:6px 0; } .dos summary { cursor:pointer; font-weight:600; }
+  .dos ul, .dos ol { margin:6px 0; padding-left:18px; } .dos li { margin:3px 0; overflow-wrap:anywhere; }
+  .dos .qa b { font-weight:600; }
+  .dos-espera { display:flex; gap:8px; align-items:center; color:var(--muted); }
   .msg-pronta { white-space:pre-wrap; background:#fbf7ee; border:1px solid #efe2c4; border-radius:8px; padding:10px; overflow-wrap:anywhere; margin-bottom:8px; }
   select.filtro { width:auto; }
   .confete { position:fixed; inset:0; width:100vw; height:100vh; margin:0; padding:0; border:0; background:transparent; overflow:visible; pointer-events:none; }
@@ -631,11 +652,157 @@ function quadroAceita(lead) {
   ];
 }
 
+// ---------- dossiê do lead (feito pela IA quando o formulário chega; só para a equipe, nada vai ao lead) ----------
+const DOS_STATUS = { pesquisando: 'Pesquisando a empresa na internet...', escrevendo: 'Escrevendo o diagnóstico...', completando: 'Montando as mensagens e a cola da reunião...' };
+const DOS_VEREDITO = { 'Aceitar': 'ok', 'Conversar antes': 'warn', 'Não qualificado': 'bad' };
+const DOS_SIT = { 'sim': ['✓', 'ok'], 'atenção': ['!', 'warn'], 'não': ['✕', 'bad'] };
+async function pedirDossie(leadId) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(SUPABASE_URL + '/functions/v1/dossie-lead', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (session?.access_token || '') },
+    body: JSON.stringify({ etapa: 'refazer', lead_id: leadId }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.erro || 'Erro ' + r.status);
+}
+// Pedido pronto para colar no Claude (na assinatura do Marcelo, sem custo extra): pesquisa a empresa e aprofunda a análise.
+function pedidoClaude(lead, envios, dados) {
+  const ultimo = (envios || [])[(envios || []).length - 1];
+  const respostas = (ultimo?.respostas || []).map((qa) => '- ' + qa.pergunta + '\n  ' + qa.resposta).join('\n') || '(sem respostas guardadas)';
+  const r = dados?.resumo || {}, n = dados?.nota || {};
+  return [
+    'Quero sua ajuda para analisar um lead antes da sessão de diagnóstico.',
+    'Eu sou o Marcelo Saldanha, consultor de marketing e vendas. Meu método é o EPICA 360: Explorar, Planejar, Implementar, Controlar e Aprimorar.',
+    'Meu cliente ideal: dono de empresa que vende com atendimento humano (serviços B2B, clínicas, empresas técnicas, comércio e indústria com equipe de vendas), com faturamento de referência de R$ 50 a 250 mil por mês (Perfil B) ou em tração (Perfil A). Ele vende, mas não tem controle do crescimento: falta sistema, processo e indicadores. Fora do perfil: agências de marketing, e-commerce como atividade principal e infoprodutores.',
+    '',
+    'O que eu preciso:',
+    '1. Pesquise a empresa na internet (site, Instagram, Google Maps e avaliações). Diga só o que encontrou, com o link de onde tirou.',
+    '2. Diga se devo aceitar, conversar antes ou recusar, com uma nota de 0 a 100 e o porquê em até 3 linhas.',
+    '3. Qual parece ser a dor real por trás do que a pessoa escreveu. Separe o que é fato do que é hipótese.',
+    '4. Três perguntas para confirmar a dor na reunião, a objeção mais provável e como responder.',
+    '5. Uma mensagem curta de WhatsApp no meu tom (próximo, em primeira pessoa, sem travessão) dizendo que a aplicação foi aprovada e perguntando o melhor dia e horário para a reunião.',
+    '',
+    'Dados do lead:',
+    'Nome: ' + (lead.nome || ''),
+    'WhatsApp: ' + (lead.telefone || 'não informado'),
+    'E-mail: ' + (lead.email || 'não informado'),
+    ultimo?.enviado_em ? 'Aplicação recebida em: ' + fmtDT(ultimo.enviado_em) : '',
+    '',
+    'Respostas do formulário:',
+    respostas,
+    n.total != null ? '\nNota automática do meu CRM (regras fixas, sem pesquisa): ' + n.total + '/100, ' + (r.veredito || '') + '.' : '',
+  ].filter((l) => l !== '').join('\n').replace(/\n(Dados do lead:|Respostas do formulário:|O que eu preciso:)/g, '\n\n$1');
+}
+function btnClaude(lead, envios, dados) {
+  return h('button', { class: 'btn sm ghost', type: 'button', title: 'Copia um pedido pronto com as respostas do lead e abre o Claude. Lá, é só colar (Ctrl+V) e enviar.', onclick: async () => {
+    try { await navigator.clipboard.writeText(pedidoClaude(lead, envios, dados)); }
+    catch { toast('Não consegui copiar o pedido.'); return; }
+    window.open('https://claude.ai/new', '_blank', 'noopener');
+    toast('Pedido copiado. No Claude, cole com Ctrl+V e envie.');
+  } }, '✨ Analisar com o Claude');
+}
+function quadroDossie(lead, dossie, acoes = {}) {
+  const caixa = h('div', { class: 'dos' });
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  const andando = (d) => d && DOS_STATUS[d.status] && (Date.now() - new Date(d.atualizado_em)) < 15 * 60000;
+  const btnGerar = (rotulo) => h('button', { class: 'btn sm ghost', type: 'button', onclick: async (e) => {
+    e.target.disabled = true;
+    try { await pedirDossie(lead.id); toast('Dossiê pedido. Ele aparece aqui sozinho.'); setTimeout(() => desenhar_(null, true), 3000); }
+    catch (err) { toast(/failed to fetch|networkerror|load failed/i.test(err.message) ? 'A função do dossiê ainda não foi publicada no Supabase.' : err.message); e.target.disabled = false; }
+  } }, rotulo);
+  const bloco = (titulo, aberto, ...filhos) => h('details', aberto ? { open: true } : {}, h('summary', {}, titulo), ...filhos);
+  const linha = (rot, val) => h('div', { class: 'qa' }, h('small', {}, rot), h('div', {}, val || 'não informado'));
+  const ul = (itens) => itens.length ? h('ul', {}, itens.map((t) => h('li', {}, t))) : null;
+  const tag = (t) => h('span', { class: 'dos-tipo' + (t === 'hipótese' ? ' hip' : '') }, t || 'fato');
+
+  function conteudo(d) {
+    if (!d) return [h('div', { class: 'empty' }, 'Sem dossiê. Ele é feito sozinho quando o lead preenche o formulário.'), h('div', { class: 'actions' }, btnGerar('Gerar dossiê agora'), btnClaude(lead, acoes.envios, null))];
+    if (andando(d)) return [h('div', { class: 'dos-espera' }, '⏳ ', DOS_STATUS[d.status]), h('small', { style: 'color:var(--muted)' }, 'Atualiza sozinho. Você pode fechar o card.')];
+    if (d.status !== 'pronto') return [h('div', { class: 'empty' }, d.status === 'erro' ? 'Não consegui terminar o dossiê: ' + (d.erro || 'erro desconhecido') : 'O dossiê parou no meio do caminho.'), h('div', { class: 'actions' }, btnGerar('Gerar de novo'))];
+    const x = d.dados || {}, r = x.resumo || {}, f = x.ficha || {}, n = x.nota || {}, c = x.cola || {}, pr = x.presenca || {}, ro = x.roteiro || {}, dr = x.dor_real || {};
+    const regras = x.origem === 'regras', tem = (v) => String(v ?? '').trim() !== '';
+    const msgs = x.mensagens || {}, tons = [['calorosa', 'Calorosa'], ['direta', 'Direta'], ['curta', 'Curta']].filter(([k]) => msgs[k]);
+    let tom = tons[0]?.[0] || '';
+    const texto = h('div', { class: 'dos-msg' }, msgs[tom] || '');
+    const wa = lead.telefone ? h('a', { class: 'btn sm wa', href: waLink(lead.telefone, msgs[tom] || ''), target: '_blank', rel: 'noopener noreferrer' }, '💬 Abrir no WhatsApp') : null;
+    const waTopo = lead.telefone ? h('a', { class: 'btn sm wa', href: waLink(lead.telefone, msgs[tom] || ''), target: '_blank', rel: 'noopener noreferrer' }, '💬 Enviar aprovação') : null;
+    const botoesTom = tons.map(([k, rot]) => h('button', { class: 'btn sm ghost dos-tom' + (k === tom ? ' on' : ''), type: 'button', onclick: (e) => {
+      tom = k; texto.textContent = msgs[k];
+      const link = waLink(lead.telefone, msgs[k]); if (wa) wa.href = link; if (waTopo) waTopo.href = link;
+      e.target.parentNode.querySelectorAll('.dos-tom').forEach((b) => b.classList.toggle('on', b === e.target));
+    } }, rot));
+    const drive = /^https:\/\/drive\.google\.com\//.test(d.drive_url || '') ? d.drive_url : '';
+    return [
+      h('div', { class: 'dos-topo' },
+        h('div', { class: 'grow' }, h('span', { class: 'dos-ver ' + (DOS_VEREDITO[r.veredito] || 'warn') }, (r.veredito || 'Sem veredito') + ' · prioridade ' + (r.prioridade || '?')),
+          h('small', { style: 'color:var(--muted);display:block;margin-top:4px' }, [r.perfil, r.temperatura, lead.criado_em ? 'chegou ' + haQuanto(lead.criado_em) : ''].filter(Boolean).join(' · '))),
+        h('div', { class: 'dos-nota' }, String(n.total ?? '?'), h('small', {}, '/100'))),
+      h('div', { class: 'dos-frase' }, r.em_uma_frase || ''),
+      h('div', { style: 'color:var(--muted)' }, r.por_que || ''),
+      h('div', { class: 'actions' }, waTopo,
+        acoes.agendar && lead.etapa === 'novo' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: acoes.agendar }, '📅 Marcar reunião') : null,
+        acoes.perder && lead.situacao === 'andamento' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: acoes.perder }, 'Não qualificado') : null,
+        btnClaude(lead, acoes.envios, x)),
+
+      arr(x.cliente_ideal).length ? h('div', { class: 'dos-bloco' }, h('h4', {}, 'Bate com o cliente ideal?'),
+        ...arr(x.cliente_ideal).map((i) => { const [ic, cl] = DOS_SIT[i.situacao] || ['·', '']; return h('div', { class: 'dos-check' }, h('b', { class: cl }, ic), h('span', {}, i.item), h('small', {}, i.detalhe)); })) : null,
+
+      arr(n.criterios).length ? h('div', { class: 'dos-bloco' }, h('h4', {}, 'Por que ' + (n.total ?? '?') + ' pontos'),
+        ...arr(n.criterios).map((k) => h('div', { class: 'dos-crit', title: k.motivo || '' }, h('span', {}, k.criterio),
+          h('div', { class: 'dos-barra' }, h('i', { style: 'width:' + Math.max(0, Math.min(100, Math.round((Number(k.pontos) / Math.max(1, Number(k.maximo))) * 100))) + '%' })),
+          h('small', {}, k.pontos + '/' + k.maximo)))) : null,
+
+      h('div', { class: 'dos-bloco' }, h('h4', {}, 'Em 30 segundos'),
+        h('small', { class: 'ok' }, 'Sinais bons'), ...arr(x.sinais_bons).map((s) => h('div', {}, s.texto, ' ', tag(s.tipo))),
+        h('small', { class: 'warn', style: 'margin-top:6px' }, 'Cuidado'), ...(arr(x.cuidados).length ? arr(x.cuidados).map((s) => h('div', {}, s.texto, ' ', tag(s.tipo))) : [h('div', { style: 'color:var(--muted)' }, 'Nada a destacar.')])),
+
+      tons.length ? h('div', { class: 'dos-bloco' }, h('div', { class: 'linha', style: 'justify-content:space-between' }, h('h4', { style: 'margin:0' }, 'Mensagem de aprovação'), h('div', { class: 'linha' }, ...botoesTom)),
+        texto,
+        h('div', { class: 'actions' }, wa,
+          h('button', { class: 'btn sm ghost', type: 'button', onclick: () => navigator.clipboard.writeText(msgs[tom] || '').then(() => toast('Mensagem copiada.'), () => toast('Não consegui copiar.')) }, 'Copiar'))) : null,
+
+      bloco('📋 Cola da reunião', true,
+        h('small', { style: 'color:var(--muted)' }, 'Perguntas que confirmam a dor'), h('ol', {}, arr(c.perguntas).map((q) => h('li', {}, q))),
+        c.objecao ? h('div', { class: 'qa' }, h('small', {}, 'Objeção provável'), h('div', {}, '"' + (c.objecao.objecao || '') + '" → ' + (c.objecao.resposta || ''))) : null,
+        arr(c.etapas_epica).length ? h('div', { class: 'qa' }, h('small', {}, 'Onde a EPICA 360 entra'), ...arr(c.etapas_epica).map((e) => h('div', {}, h('b', {}, e.etapa + ': '), e.o_que_fazer))) : null),
+      regras ? null : bloco('Presença digital', false, ...[['Site', pr.site], ['Instagram', pr.instagram], ['Google', pr.google]].filter(([, v]) => tem(v)).map(([k, v]) => linha(k, v))),
+      bloco('Ficha do lead', false, ...[['Empresa', f.empresa], ['Cargo', f.cargo], ['Decide sozinho?', f.decide_sozinho], ['Cidade', f.cidade], ['Segmento', f.segmento], ['O que vende', f.o_que_vende],
+        ['Faturamento', f.faturamento], ['Investimento em marketing', f.investimento_marketing], ['Urgência', f.urgencia], ['Site', f.site], ['Instagram', f.instagram]].filter(([, v]) => tem(v)).map(([k, v]) => linha(k, v))),
+      regras ? null : bloco('O que encontrei na internet', false, ul(arr(x.pesquisa?.achados).map((a) => a.fato + (a.fonte ? ' (' + a.fonte + ')' : ''))) || h('div', { class: 'empty' }, 'Nada confiável na internet.'), h('p', {}, x.pesquisa?.leitura || '')),
+      bloco('Dores', false, ...arr(x.dores).map((o) => h('div', { class: 'qa' }, h('div', {}, h('b', {}, 'Disse: '), o.dor_declarada), h('div', {}, h('b', {}, 'Causa provável: '), o.causa_provavel), h('small', {}, 'Pergunta: ' + o.pergunta_para_confirmar))),
+        ...[['O que ele vê', dr.o_que_ele_ve], ['O que pode ser de verdade', dr.o_que_pode_ser], ['O que custa não resolver', dr.o_que_custa_nao_resolver]].filter(([, v]) => tem(v)).map(([k, v]) => linha(k, v))),
+      bloco('Qualificação (BANT)', false, ...arr(x.bant).map((b) => linha(b.criterio + ': ' + b.situacao, b.observacao))),
+      bloco('Roteiro completo da reunião', false, h('p', {}, h('b', {}, 'Abertura: '), ro.abertura || ''),
+        ...arr(ro.fases).map((fz) => h('div', {}, h('b', {}, fz.fase), h('small', { style: 'color:var(--muted)' }, ' · ' + (fz.minutos || '') + ' · ' + (fz.objetivo || '')), ul(arr(fz.perguntas)))),
+        h('p', {}, h('b', {}, 'Fechamento: '), ro.fechamento || '')),
+      bloco('Objeções prováveis', false, ...arr(x.objecoes).map((o) => linha(o.objecao, o.como_responder + ' (medo por trás: ' + o.medo_por_tras + ')'))),
+      bloco('Recomendação e próximos passos', false, h('p', {}, x.recomendacao || ''), ul(arr(x.proximos_passos))),
+      h('div', { class: 'actions', style: 'margin-top:8px' },
+        h('small', { style: 'color:var(--muted);margin-right:auto' }, 'Feito em ' + fmtDT(d.atualizado_em) + (regras ? ' · automático, pelas respostas do formulário' : ' · confira as hipóteses na conversa')),
+        drive ? h('a', { class: 'btn sm ghost', href: drive, target: '_blank', rel: 'noopener noreferrer' }, '📄 PDF no Drive') : null,
+        btnGerar('Gerar de novo')),
+    ];
+  }
+  // Enquanto o dossiê está sendo feito, confere de 15 em 15 segundos e troca só este quadro (o resto do card não mexe).
+  let timer = null;
+  async function desenhar_(d, buscar = false) {
+    if (buscar) {
+      const { data } = await sb.from('dossies').select('*').eq('lead_id', lead.id).order('criado_em', { ascending: false }).limit(1);
+      d = (data || [])[0] || null;
+    }
+    caixa.replaceChildren(...conteudo(d).filter(Boolean));
+    clearTimeout(timer);
+    if (andando(d) || (buscar && !d)) timer = setTimeout(() => { if (caixa.isConnected) desenhar_(null, true); }, 15000);
+  }
+  desenhar_(dossie);
+  return [caixa];
+}
+
 // ---------- card aberto ----------
 async function abrirLead(id) {
   const [lead] = await run(sb.from('leads').select('*').eq('id', id));
   if (!lead) return;
-  const [hist, notas, fus, etiq, envios, ativ, outrosContatos] = await Promise.all([
+  const [hist, notas, fus, etiq, envios, ativ, outrosContatos, dos] = await Promise.all([
     run(sb.from('historico_etapas').select('*').eq('lead_id', id).order('entrou_em')),
     run(sb.from('anotacoes').select('*').eq('lead_id', id).order('criado_em', { ascending: false })),
     run(sb.from('followups').select('*').eq('lead_id', id).order('numero')),
@@ -643,6 +810,7 @@ async function abrirLead(id) {
     run(sb.from('respostas_formulario').select('*').eq('lead_id', id).order('enviado_em')),
     run(sb.from('atividades').select('*').eq('lead_id', id).order('vence_em')),
     sb.from('contatos').select('*').eq('lead_id', id).eq('principal', false).order('criado_em').then((r) => r.error ? [] : (r.data || [])),   // tolerante: se o SQL 31 ainda não foi rodado
+    sb.from('dossies').select('*').eq('lead_id', id).order('criado_em', { ascending: false }).limit(1).then((r) => ({ ligado: !r.error, d: (r.data || [])[0] || null })),   // tolerante: só aparece depois do SQL 35
   ]);
   const campo = (rot, el) => h('label', {}, rot, el);
   const secao = (titulo, ...filhos) => h('section', { class: 'sec' }, h('h3', {}, titulo), ...filhos);
@@ -841,7 +1009,10 @@ async function abrirLead(id) {
           eventosAuto.length ? h('details', { class: 'mais' }, h('summary', {}, 'Registro automático (' + eventosAuto.length + ')'),
             h('div', { class: 'tl' }, eventosAuto.map((a) => h('div', {}, fmtDT(a.criado_em), ' — ', a.texto)))) : null)),
       h('div', { class: 'col2' },
-        lead.etapa === 'novo' && lead.situacao === 'andamento' ? secao('Aplicação aceita: mensagem pronta', ...quadroAceita(lead)) : null,
+        dos.d || (dos.ligado && lead.origem === 'Respondi') ? secao('Dossiê do lead', ...quadroDossie(lead, dos.d, {
+          agendar: async () => { await guardar(); closeDialog(); await mover(lead, 'agendada'); },
+          perder: () => encerrarCard('perdida'), envios })) : null,
+        !(dos.d && dos.d.status === 'pronto') && lead.etapa === 'novo' && lead.situacao === 'andamento' ? secao('Aplicação aceita: mensagem pronta', ...quadroAceita(lead)) : null,
         secao('Perfil do formulário',
           lead.temperatura ? h('div', { class: 'chips' }, h('span', { class: 'tag ' + TEMP[lead.temperatura][1] }, TEMP[lead.temperatura][0] + (lead.faturamento ? ' • ' + lead.faturamento : ''))) : null,
           perfil),
