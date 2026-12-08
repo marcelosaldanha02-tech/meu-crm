@@ -703,11 +703,25 @@ function btnClaude(lead, envios, dados) {
 }
 function quadroDossie(lead, dossie, acoes = {}) {
   const caixa = h('div', { class: 'dos' });
+  let atual = dossie;   // o dossiê que está na tela agora
   const arr = (x) => (Array.isArray(x) ? x : []);
   const andando = (d) => d && DOS_STATUS[d.status] && (Date.now() - new Date(d.atualizado_em)) < 15 * 60000;
   const btnGerar = (rotulo) => h('button', { class: 'btn sm ghost', type: 'button', onclick: async (e) => {
     e.target.disabled = true;
-    try { await pedirDossie(lead.id); toast('Dossiê pedido. Ele aparece aqui sozinho.'); setTimeout(() => desenhar_(null, true), 3000); }
+    const antes = atual?.id ?? null;
+    try {
+      await pedirDossie(lead.id); toast('Dossiê pedido. Ele aparece aqui sozinho.');
+      caixa.replaceChildren(h('div', { class: 'dos-espera' }, '⏳ Montando o dossiê novo...'));
+      // confere de 3 em 3 segundos (até 1 minuto) até o dossiê novo aparecer no banco
+      let vezes = 0;
+      const conferir = async () => {
+        const { data } = await sb.from('dossies').select('*').eq('lead_id', lead.id).order('criado_em', { ascending: false }).limit(1);
+        const novo = (data || [])[0] || null;
+        if ((novo && novo.id !== antes) || ++vezes >= 20) desenhar_(novo);
+        else if (caixa.isConnected) setTimeout(conferir, 3000);
+      };
+      setTimeout(conferir, 2000);
+    }
     catch (err) { toast(/failed to fetch|networkerror|load failed/i.test(err.message) ? 'A função do dossiê ainda não foi publicada no Supabase.' : err.message); e.target.disabled = false; }
   } }, rotulo);
   const bloco = (titulo, aberto, ...filhos) => h('details', aberto ? { open: true } : {}, h('summary', {}, titulo), ...filhos);
@@ -742,7 +756,8 @@ function quadroDossie(lead, dossie, acoes = {}) {
       h('div', { class: 'actions' }, waTopo,
         acoes.agendar && lead.etapa === 'novo' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: acoes.agendar }, '📅 Marcar reunião') : null,
         acoes.perder && lead.situacao === 'andamento' ? h('button', { class: 'btn sm ghost', type: 'button', onclick: acoes.perder }, 'Não qualificado') : null,
-        btnClaude(lead, acoes.envios, x)),
+        btnClaude(lead, acoes.envios, x),
+        btnGerar('↻ Gerar de novo')),
 
       arr(x.cliente_ideal).length ? h('div', { class: 'dos-bloco' }, h('h4', {}, 'Bate com o cliente ideal?'),
         ...arr(x.cliente_ideal).map((i) => { const [ic, cl] = DOS_SIT[i.situacao] || ['·', '']; return h('div', { class: 'dos-check' }, h('b', { class: cl }, ic), h('span', {}, i.item), h('small', {}, i.detalhe)); })) : null,
@@ -790,6 +805,7 @@ function quadroDossie(lead, dossie, acoes = {}) {
       const { data } = await sb.from('dossies').select('*').eq('lead_id', lead.id).order('criado_em', { ascending: false }).limit(1);
       d = (data || [])[0] || null;
     }
+    atual = d;
     caixa.replaceChildren(...conteudo(d).filter(Boolean));
     clearTimeout(timer);
     if (andando(d) || (buscar && !d)) timer = setTimeout(() => { if (caixa.isConnected) desenhar_(null, true); }, 15000);
