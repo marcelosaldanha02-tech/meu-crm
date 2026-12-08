@@ -24,12 +24,12 @@
   nav button.on { background:var(--brand); color:#fff; }
   nav .badge { background:var(--bad); color:#fff; border-radius:10px; font-size:11px; padding:1px 6px; margin-left:4px; }
   .spacer { flex:1; }
-  button.btn { background:var(--brand); color:#fff; border:0; padding:8px 14px; border-radius:8px; font:inherit; cursor:pointer; }
-  button.btn:hover { background:var(--brand-d); }
+  button.btn, a.btn { background:var(--brand); color:#fff; border:0; padding:8px 14px; border-radius:8px; font:inherit; cursor:pointer; }
+  button.btn:hover, a.btn:hover { background:var(--brand-d); }
   button.btn:disabled { opacity:.6; cursor:wait; }
-  button.btn.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button.btn.ghost, a.btn.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
   button.btn.ok { background:var(--ok); } button.btn.bad { background:var(--bad); }
-  button.btn.sm { padding:4px 10px; font-size:12px; }
+  button.btn.sm, a.btn.sm { padding:4px 10px; font-size:12px; }
   a.btn { text-decoration:none; display:inline-block; }
   main { padding:16px; }
   .search { flex:1 1 220px; max-width:360px; }
@@ -128,6 +128,7 @@
   .chips { display:flex; gap:6px; flex-wrap:wrap; } .chips .tag { margin:0; }
   .qa { padding:8px 0; border-bottom:1px solid var(--line); } .qa:last-child { border:0; }
   .qa small { color:var(--muted); display:block; } .qa div { overflow-wrap:anywhere; }
+  .msg-pronta { white-space:pre-wrap; background:#fbf7ee; border:1px solid #efe2c4; border-radius:8px; padding:10px; overflow-wrap:anywhere; margin-bottom:8px; }
   select.filtro { width:auto; }
   .confete { position:fixed; inset:0; width:100vw; height:100vh; margin:0; padding:0; border:0; background:transparent; overflow:visible; pointer-events:none; }
   .comemora { position:fixed; inset:auto; top:22px; left:50%; transform:translateX(-50%); margin:0; border:0; background:var(--ok); color:#fff; font-weight:600; font-size:16px;
@@ -461,6 +462,10 @@ async function abrirApp() {
   await aplicarRegraFollowup(); await carregar(); desenhar();
   atualizarAvisos(true); verificarPendencia();
   if (!window.__avisosTimer) window.__avisosTimer = setInterval(() => atualizarAvisos(), 90000);   // confere novidades a cada 90 s
+  // usa a hora do banco (o lead mais recente), não o relógio do computador
+  LN.visto = S.leads.reduce((m, l) => (l.criado_em > m ? l.criado_em : m), '') || new Date().toISOString();
+  if (!window.__leadsTimer) window.__leadsTimer = setInterval(() => verificarLeadsNovos(), 60000);   // lead novo do formulário: confere a cada 60 s
+  abrirLeadDoLink();
   try {   // dica mostrada uma única vez por pessoa
     const chave = 'crm_dica_foto_' + S.eu.id;
     if (!S.eu.foto && !S.eu.legado && !localStorage.getItem(chave)) { localStorage.setItem(chave, '1'); setTimeout(() => toast('Dica: clique no seu nome, no canto superior direito, para escolher a sua foto. 📷'), 1200); }
@@ -605,6 +610,25 @@ async function novoLead() {
   if (!r.nome.trim()) return toast('O nome é obrigatório.');
   await run(sb.from('leads').insert({ nome: r.nome.trim().slice(0, 200), telefone: r.telefone.slice(0, 20), email: r.email.trim().slice(0, 254), origem: 'manual' }), 'Não foi possível criar o lead.');
   await recarregar();
+}
+
+// ---------- mensagem de "aplicação aceita" (primeiro contato pelo WhatsApp) ----------
+const MSG_ACEITA_PADRAO = [
+  'Oi, {nome}! Tudo bem? Aqui é o Marcelo Saldanha.',
+  'Analisei a sua aplicação para a Sessão de Diagnóstico 360º e ela foi aprovada!',
+  'Quero marcar com você uma reunião estratégica para olharmos juntos a sua empresa e montar um plano de ação.',
+  'Qual o melhor dia e horário para você?',
+].join(String.fromCharCode(10));
+const msgAceita = (lead) => String(S.cfg.mensagem_aceita || MSG_ACEITA_PADRAO).replaceAll('{nome}', (lead.nome || '').split(' ')[0]);
+function quadroAceita(lead) {
+  const msg = msgAceita(lead);
+  return [
+    h('div', { class: 'msg-pronta' }, msg),
+    h('div', { class: 'actions' },
+      lead.telefone ? h('a', { class: 'btn sm wa', href: waLink(lead.telefone, msg), target: '_blank', rel: 'noopener noreferrer' }, '💬 Abrir no WhatsApp com a mensagem') : h('small', {}, 'Este lead não tem telefone.'),
+      h('button', { class: 'btn sm ghost', type: 'button', onclick: () => navigator.clipboard.writeText(msg).then(() => toast('Mensagem copiada.'), () => toast('Não consegui copiar.')) }, 'Copiar')),
+    h('small', { style: 'color:var(--muted)' }, 'Você pode mudar este texto em Configurações.'),
+  ];
 }
 
 // ---------- card aberto ----------
@@ -817,6 +841,7 @@ async function abrirLead(id) {
           eventosAuto.length ? h('details', { class: 'mais' }, h('summary', {}, 'Registro automático (' + eventosAuto.length + ')'),
             h('div', { class: 'tl' }, eventosAuto.map((a) => h('div', {}, fmtDT(a.criado_em), ' — ', a.texto)))) : null)),
       h('div', { class: 'col2' },
+        lead.etapa === 'novo' && lead.situacao === 'andamento' ? secao('Aplicação aceita: mensagem pronta', ...quadroAceita(lead)) : null,
         secao('Perfil do formulário',
           lead.temperatura ? h('div', { class: 'chips' }, h('span', { class: 'tag ' + TEMP[lead.temperatura][1] }, TEMP[lead.temperatura][0] + (lead.faturamento ? ' • ' + lead.faturamento : ''))) : null,
           perfil),
@@ -1060,8 +1085,10 @@ async function atualizarAvisos(forcar = false) {
   if (!lidosReg.error) AV.lidos = new Set((lidosReg.data || []).map((x) => x.chave));
   else { try { AV.lidos = new Set(JSON.parse(localStorage.getItem(chaveLocal()) || '[]')); } catch { /* ok */ } }
 
-  // O sino mostra só tarefas agendadas: reuniões de hoje e follow-ups que vencem hoje (ou estão atrasados).
+  // O sino mostra: leads novos do formulário (últimas 48 h), reuniões de hoje e follow-ups que vencem hoje (ou estão atrasados).
   const itens = [], de = (l) => ({ lead: l.id, resp: l.responsavel_id, minha: l.responsavel_id === meu });
+  for (const l of S.leads) if (l.origem === 'Respondi' && Date.now() - new Date(l.criado_em) < 48 * 3600e3)
+    itens.push({ chave: 'novo:' + l.id, quando: l.criado_em, tipo: 'lead', icone: '🆕', texto: 'Lead novo do formulário: ' + l.nome, ...de(l) });
   for (const l of S.leads) if (l.reuniao_em && l.situacao === 'andamento' && diaBR(l.reuniao_em) === hojeStr)
     itens.push({ chave: 'reuniao:' + l.id + ':' + hojeStr, quando: l.reuniao_em, tipo: 'reuniao', icone: '📅', texto: 'Reunião hoje às ' + horaBR(l.reuniao_em) + ' — ' + l.nome, ...de(l) });
   for (const f of (S.fups || [])) {
@@ -1108,11 +1135,15 @@ function renderSino() {
   const painel = h('div', { id: 'painelSino', class: 'painel-sino', role: 'dialog', 'aria-label': 'Avisos' },
     h('div', { class: 'sino-topo' }, h('b', {}, '🔔 Avisos'),
       h('button', { class: 'btn sm ghost', type: 'button', onclick: () => marcarLidos(lista.map((i) => i.chave)) }, 'Marcar todas como lidas')),
+    ('Notification' in window && Notification.permission === 'default')
+      ? h('div', { class: 'sino-topo' }, h('small', {}, 'Quer um aviso no computador quando entrar lead novo?'),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => Notification.requestPermission().then(() => renderSino()) }, 'Ativar'))
+      : null,
     h('div', { class: 'sino-abas' }, ehGerencia() ? aba('geral', 'Geral', listaGeral()) : null, aba('minhas', 'Minhas', listaMinhas())),
     h('div', { class: 'sino-lista' }, lista.length ? lista.map((i) => {
       const lido = AV.lidos.has(i.chave);
       return h('button', { type: 'button', class: 'sino-item' + (lido ? '' : ' novo'), onclick: () => abrirItemAviso(i) },
-        h('span', { class: 'sino-ic' }, i.icone), h('span', { class: 'sino-tx' }, i.texto, h('small', {}, i.icone === '📅' ? 'hoje' : 'agendado')), lido ? null : h('span', { class: 'sino-ponto', title: 'Não lido' }));
+        h('span', { class: 'sino-ic' }, i.icone), h('span', { class: 'sino-tx' }, i.texto, h('small', {}, i.tipo === 'lead' ? haQuanto(i.quando) : i.icone === '📅' ? 'hoje' : 'agendado')), lido ? null : h('span', { class: 'sino-ponto', title: 'Não lido' }));
     }) : h('div', { class: 'empty', style: 'padding:18px;text-align:center' }, 'Nenhuma tarefa agendada para hoje. 🎉')));
   $('#painelSino')?.remove(); document.body.append(painel);
 }
@@ -1383,6 +1414,7 @@ function telaConfig() {
   const metas = [campoMeta('faturamento', 'Faturamento do mês (R$)', '30000'), campoMeta('leads', 'Leads', '500'), campoMeta('quentes', 'Leads quentes', '300'),
     campoMeta('agendadas', 'Reuniões agendadas', '60'), campoMeta('realizadas', 'Reuniões realizadas', '50'), campoMeta('vendas', 'Vendas', '10')];
   const tpl = msgs.map((m, i) => h('label', {}, `Follow-up ${i + 1}`, h('textarea', {}, m)));
+  const aceita = h('textarea', { rows: 5 }, S.cfg.mensagem_aceita || MSG_ACEITA_PADRAO);
 
   const equipe = S.equipe || [], padraoAtual = String(S.cfg.responsavel_padrao ?? 0);
   const padrao = h('select', {}, h('option', { value: '0' }, 'Ninguém'),
@@ -1398,7 +1430,8 @@ function telaConfig() {
       { chave: 'metas', valor: valores },
       { chave: 'meta', valor: { receita: valores.faturamento || 0, vendas: valores.vendas || 0 } }, // usada no bloco de meta do Painel
       { chave: 'responsavel_padrao', valor: Number(padrao.value) || 0 },
-      { chave: 'mensagens', valor: tpl.map((l) => l.lastChild.value.slice(0, 1000)) }]), 'Não foi possível salvar.');
+      { chave: 'mensagens', valor: tpl.map((l) => l.lastChild.value.slice(0, 1000)) },
+      { chave: 'mensagem_aceita', valor: aceita.value.slice(0, 1000) }]), 'Não foi possível salvar.');
     await carregar(); if (avisar) toast('Salvo!');
   };
   // as ações da equipe salvam antes o que você já digitou nesta tela; a função pode devolver algo para abrir depois
@@ -1477,6 +1510,9 @@ function telaConfig() {
       h('div', { class: 'actions', style: 'margin-top:10px' }, h('button', { class: 'btn', type: 'button', onclick: convidar }, '✉️ Criar convite')),
       h('label', { style: 'margin-top:14px;max-width:340px' }, 'Responsável padrão dos leads novos', padrao)),
     painelChecklistConfig(),
+    h('div', { class: 'panel' }, h('h2', {}, 'Mensagem de aplicação aceita (WhatsApp)'),
+      h('p', { class: 'empty' }, 'Aparece no card dos leads da etapa Novo, pronta para abrir no WhatsApp. Use {nome} para o primeiro nome do lead.'),
+      h('label', {}, 'Mensagem', aceita)),
     h('div', { class: 'panel' }, h('h2', {}, 'Mensagens de follow-up (WhatsApp)'),
       h('p', { class: 'empty' }, 'Use {nome} para o primeiro nome do lead. Dias: 1º = 1 dia após a reunião, 2º = +3, 3º = +1, 4º = +2.'), tpl),
     h('div', { class: 'actions' },
@@ -1491,6 +1527,45 @@ function exportarCsv() {
   const csv = '﻿' + [cols.join(',')].concat(S.leads.map((l) => cols.map((c) => cel(c === 'responsavel' ? ((S.equipe || []).find((m) => m.id === l.responsavel_id)?.nome ?? '') : l[c])).join(','))).join('\r\n');
   const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `leads-${hoje()}.csv` });
   document.body.append(a); a.click(); a.remove();
+}
+
+// ---------- lead novo do formulário: aviso na tela, som e notificação do computador ----------
+const LN = { visto: null };
+function tocarAviso() {
+  try {
+    const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.2, c.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.7);
+    o.start(); o.stop(c.currentTime + 0.7); o.onended = () => c.close();
+  } catch { /* sem som: tudo bem */ }
+}
+async function verificarLeadsNovos() {
+  if (!S.eu || !LN.visto) return;
+  const { data, error } = await sb.from('leads').select('id,nome,criado_em').eq('origem', 'Respondi').gt('criado_em', LN.visto).order('criado_em');
+  if (error || !data?.length) return;
+  LN.visto = data[data.length - 1].criado_em;
+  toast(data.length === 1 ? '🆕 Lead novo no CRM: ' + data[0].nome : '🆕 ' + data.length + ' leads novos no CRM');
+  tocarAviso();
+  if ('Notification' in window && Notification.permission === 'granted') {
+    for (const l of data.slice(-3)) {
+      try {
+        const n = new Notification('Lead novo no CRM', { body: l.nome + ' preencheu o formulário. Clique para abrir o card.', tag: 'lead-' + l.id });
+        n.onclick = () => { window.focus(); abrirLead(l.id); n.close(); };
+      } catch { /* navegador sem suporte */ }
+    }
+  }
+  await carregar();
+  if (!dlg.open) desenhar();
+  atualizarAvisos(true);
+}
+// Link com ?lead=<id> abre o card direto.
+function abrirLeadDoLink() {
+  const alvo = new URLSearchParams(location.search).get('lead');
+  if (!alvo) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(alvo)) return;
+  if (S.leads.some((l) => l.id === alvo)) abrirLead(alvo);
+  else toast('Não encontrei esse lead (ou ele não está com você).');
 }
 
 // ---------- início ----------
