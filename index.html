@@ -814,6 +814,357 @@ function quadroDossie(lead, dossie, acoes = {}) {
   return [caixa];
 }
 
+/* DG-INICIO: diagnóstico do quiz refeito a partir das respostas guardadas (gera o documento para imprimir ou salvar em PDF) */
+const DG = (() => {
+const Q = [
+  { id: 'q1', curto: 'Como vende', etapa: 'Ponto de partida', tipo: 'single',
+    titulo: 'Como a maior parte das suas vendas acontece hoje?',
+    opcoes: [
+      { t: 'Conversa com pessoas: contato, orçamento e negociação' },
+      { t: 'Loja online' },
+      { t: 'Presto serviço de marketing ou vendo cursos' },
+      { t: 'Outro formato' } ] },
+  { id: 'q2', curto: 'De onde vêm os clientes', etapa: 'Atração', tipo: 'multi',
+    titulo: 'De onde vêm os seus clientes hoje?', dica: 'Marque quantas opções quiser.',
+    opcoes: [
+      { t: 'Indicação e boca a boca' },
+      { t: 'Instagram e redes sociais, sem anúncio' },
+      { t: 'Anúncios pagos' },
+      { t: 'Eu mesmo procuro os clientes' },
+      { t: 'Não sei dizer' } ] },
+  { id: 'q3', curto: 'Quando chega um contato novo', etapa: 'Primeira resposta', tipo: 'single',
+    titulo: 'Quando chega um contato novo, o que acontece?',
+    opcoes: [
+      { t: 'Responde quem estiver livre, sem padrão', p: 0 },
+      { t: 'Tenho um jeito de responder, mas depende de quem atende', p: 1 },
+      { t: 'Existe um roteiro e um prazo definidos', p: 2 } ] },
+  { id: 'q4', curto: 'Tempo da primeira resposta', etapa: 'Primeira resposta', tipo: 'single',
+    titulo: 'Em quanto tempo vocês costumam responder um contato novo?',
+    opcoes: [
+      { t: 'Até 10 minutos', p: 2 },
+      { t: 'Até 1 hora', p: 1 },
+      { t: 'No mesmo dia, ou depende', p: 0 },
+      { t: 'Não sei dizer', p: 0 } ] },
+  { id: 'q5', curto: 'Depois do orçamento', etapa: 'Orçamento e acompanhamento', tipo: 'single',
+    titulo: 'Depois que você envia um orçamento ou proposta, o que acontece?',
+    opcoes: [
+      { t: 'Espero o cliente voltar', p: 0 },
+      { t: 'Cobro quando lembro', p: 1 },
+      { t: 'Tenho acompanhamento com prazos e mensagens padrão', p: 2 } ] },
+  { id: 'q6', curto: 'Contatos que viram venda', etapa: 'Fechamento', tipo: 'single',
+    titulo: 'De cada 10 contatos que chegam, quantos viram venda?',
+    opcoes: [
+      { t: 'Não sei dizer', p: 0 },
+      { t: 'Menos de 2', p: 1 },
+      { t: 'De 2 a 5', p: 2 },
+      { t: 'Mais de 5', p: 2 } ] },
+  { id: 'q7', curto: 'Acompanha os números', etapa: 'Números e controle', tipo: 'single',
+    titulo: 'Você acompanha os números das vendas?',
+    opcoes: [
+      { t: 'Não acompanho', p: 0 },
+      { t: 'De vez em quando, em planilha ou caderno', p: 1 },
+      { t: 'Toda semana, por etapa da venda', p: 2 } ] },
+  { id: 'q8', curto: 'Se você ficasse 15 dias fora', etapa: 'Equipe e dependência', tipo: 'single',
+    titulo: 'Se você ficasse 15 dias fora, o que aconteceria com as vendas?',
+    opcoes: [
+      { t: 'As vendas parariam', p: 0 },
+      { t: 'As vendas cairiam bastante', p: 1 },
+      { t: 'As vendas continuariam normais', p: 2 } ] },
+  { id: 'q9', curto: 'Quem atende e vende', etapa: 'Equipe e dependência', tipo: 'single',
+    titulo: 'Quem atende e vende hoje?',
+    opcoes: [
+      { t: 'Só eu', p: 0 },
+      { t: 'Eu e mais pessoas, sem treinamento', p: 1 },
+      { t: 'Uma equipe treinada, com processo', p: 2 } ] },
+  { id: 'q10', curto: 'Maior dor', etapa: 'Sua prioridade', tipo: 'single',
+    titulo: 'Qual dessas é a sua maior dor hoje?', dica: 'Escolha uma.',
+    opcoes: [
+      { t: 'Não chegam contatos suficientes' },
+      { t: 'Chegam contatos, mas poucos fecham' },
+      { t: 'Eu vendo, mas não sei o resultado real' },
+      { t: 'Tudo passa por mim' },
+      { t: 'Eu vendo, mas o lucro fica baixo' } ] },
+  { id: 'q11', curto: 'Futuro', etapa: 'Sua visão', tipo: 'open',
+    titulo: 'Se esse problema estivesse resolvido daqui a 6 meses, como seria o seu dia a dia?',
+    dica: 'Opcional. Escreva com as suas palavras.', opcoes: [] }
+];
+
+const ETAPAS = [
+  { id: 'atracao', nome: 'Atração', max: 2, qs: ['q2'] },
+  { id: 'resposta', nome: 'Primeira resposta', max: 4, qs: ['q3', 'q4'] },
+  { id: 'orcamento', nome: 'Orçamento e acompanhamento', max: 2, qs: ['q5'] },
+  { id: 'fechamento', nome: 'Fechamento', max: 2, qs: ['q6'] },
+  { id: 'numeros', nome: 'Números e controle', max: 2, qs: ['q7'] },
+  { id: 'equipe', nome: 'Equipe e dependência do dono', max: 4, qs: ['q8', 'q9'] }
+];
+
+const DOR_ETAPA = [['atracao'], ['fechamento', 'orcamento', 'resposta'], ['numeros'], ['equipe'], ['numeros']];
+
+const P = {
+  briefcase: 'M4 8h16v11H4V8Zm5 0V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 13h16',
+  target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm0 3.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z',
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
+  doc: 'M7 3h7l5 5v13H7V3Zm7 0v5h5M10 13h6M10 17h6',
+  check: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm-4 9 3 3 5-6',
+  chart: 'M5 20v-9m7 9V5m7 15v-8M3 20h18',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0',
+  users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-3A3.5 3.5 0 0 0 6 18.5V20m5-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm9 8v-1.2a3 3 0 0 0-2.2-2.9M16 6.2a3 3 0 0 1 0 5.6',
+  flag: 'M5 21V4m0 0h11l-2 4 2 4H5',
+  spark: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3Z'
+};
+const Q_ICON = { q1: 'briefcase', q2: 'target', q3: 'chat', q4: 'clock', q5: 'doc', q6: 'check', q7: 'chart', q8: 'user', q9: 'users', q10: 'flag', q11: 'spark' };
+const E_ICON = { atracao: 'target', resposta: 'chat', orcamento: 'doc', fechamento: 'check', numeros: 'chart', equipe: 'users' };
+
+const TEXTOS = {
+  atracao: {
+    vermelho: 'Hoje a chegada de clientes depende de um único caminho, ou você ainda não sabe de onde eles vêm. Quando a venda depende de um só canal, qualquer queda nele vira queda direta no faturamento. E sem saber a origem, fica difícil decidir onde colocar tempo e dinheiro.',
+    amarelo: 'Você já tem mais de um caminho para o cliente chegar, mas ainda sem medir qual deles traz mais venda. Sem essa conta, o esforço se espalha e fica difícil repetir o que funciona.',
+    pergunta: 'Se eu pedisse os 10 últimos clientes que fecharam, você saberia dizer por qual canal cada um chegou?'
+  },
+  resposta: {
+    vermelho: 'Quando o contato novo cai na mão de quem estiver livre, e o tempo de resposta não é medido, a venda começa mal. Quem pediu orçamento costuma pedir a mais de uma empresa, e quem responde primeiro e com clareza leva vantagem.',
+    amarelo: 'Existe um jeito de responder, mas ele depende de quem atende. Isso funciona enquanto a pessoa certa está disponível, e falha justamente nos dias de mais movimento.',
+    pergunta: 'Nos últimos 10 contatos que chegaram, quanto tempo cada um esperou pela primeira resposta?'
+  },
+  orcamento: {
+    vermelho: 'Depois que o orçamento sai, tudo fica por conta do cliente voltar. Muita venda se perde aqui, não porque o cliente disse não, mas porque ninguém voltou a falar com ele no momento certo.',
+    amarelo: 'Você cobra o cliente, mas quando lembra. Sem prazo e sem mensagem padrão, o acompanhamento depende da sua memória e da sua semana, e isso não cresce junto com a empresa.',
+    pergunta: 'Hoje, quantos orçamentos enviados estão parados sem retorno, e há quanto tempo?'
+  },
+  fechamento: {
+    vermelho: 'Você ainda não sabe quantos contatos viram venda. Sem essa taxa, não dá para saber se o problema está em quem chega, no atendimento ou na negociação, e cada correção vira tentativa no escuro.',
+    amarelo: 'Poucos contatos viram venda. O próximo passo é descobrir em que etapa os contatos esfriam, porque é ali que está a venda que escapa.',
+    pergunta: 'Dos contatos do mês passado, quantos viraram venda e em que ponto os outros pararam?'
+  },
+  numeros: {
+    vermelho: 'Sem números acompanhados, as decisões viram palpite. É difícil crescer com controle sem saber o que entra, o que avança e o que se perde em cada etapa.',
+    amarelo: 'Você olha os números de vez em quando. Sem acompanhar toda semana e por etapa da venda, o problema só aparece quando já virou prejuízo.',
+    pergunta: 'Quais números de venda você olha toda semana, e que decisão você toma a partir deles?'
+  },
+  equipe: {
+    vermelho: 'As vendas dependem de você. Se você sai, elas caem ou param, e isso limita o quanto a empresa cresce e o quanto você consegue descansar.',
+    amarelo: 'Parte da venda já anda sem você, mas ainda falta processo e treinamento para garantir o mesmo resultado com qualquer pessoa da equipe.',
+    pergunta: 'O que acontece com as vendas na semana em que você não está?'
+  }
+};
+
+const DOR_TEXTO = [
+  'Você disse que o maior problema é não chegarem contatos suficientes. Antes de buscar mais contatos, vale entender se os que já chegam estão sendo bem aproveitados. Mais contatos não resolvem o que está esfriando no caminho.',
+  'Você disse que chegam contatos, mas poucos fecham. Esse tipo de dor costuma estar escondido em uma etapa específica da venda, e é isso que a conversa de diagnóstico procura.',
+  'Você disse que vende, mas não sabe o resultado real. Muitos donos descrevem assim: eu vendo, mas não tenho controle do crescimento. Controle começa por saber os números certos.',
+  'Você disse que tudo passa por você. Isso mostra uma empresa que vende, mas que ainda não consegue vender sem o dono no centro de cada etapa.',
+  'Você disse que vende, mas o lucro fica baixo. Vender mais nem sempre sobra mais no caixa. É preciso olhar o que cada venda deixa depois dos custos.'
+];
+
+function respostaDe(ans, qid) {
+  const q = Q.find((x) => x.id === qid);
+  const v = ans[qid];
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.map((i) => q.opcoes[i].t).join(', ');
+  return q.opcoes[v].t;
+}
+
+function calcular(ans) {
+  const pt = (qid) => {
+    const q = Q.find((x) => x.id === qid);
+    const v = ans[qid];
+    return v == null ? 0 : (q.opcoes[v].p || 0);
+  };
+  const canais = (ans.q2 || []).filter((i) => i !== 4);
+  let p2 = 0;
+  if (canais.length === 1) p2 = canais[0] === 0 ? 0 : 1;
+  else if (canais.length >= 2) p2 = 2;
+
+  const dor = ans.q10 == null ? [] : DOR_ETAPA[ans.q10];
+  const etapas = ETAPAS.map((e) => {
+    const p = e.id === 'atracao' ? p2 : e.qs.reduce((s, q) => s + pt(q), 0);
+    const pct = p / e.max;
+    const nivel = pct < 0.34 ? 'vermelho' : pct < 1 ? 'amarelo' : 'verde';
+    const chave = pct - (dor.indexOf(e.id) >= 0 ? 0.01 : 0);
+    const espelho = e.qs.map((q) => Q.find((x) => x.id === q).curto + ': ' + respostaDe(ans, q)).join('\n');
+    return { id: e.id, nome: e.nome, p, max: e.max, pct, nivel, chave, espelho };
+  });
+  const gargalos = etapas.filter((e) => e.nivel !== 'verde').sort((a, b) => a.chave - b.chave).slice(0, 3);
+  return { etapas, gargalos };
+}
+
+
+
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const svg = (d, w, stroke) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="${stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const COR = { vermelho: '#D8664F', amarelo: '#D7A54F', verde: '#4CA678' };
+const COR_TXT = { vermelho: '#B03F2A', amarelo: '#84590C', verde: '#23744A' };
+const ROTULO = { vermelho: 'Precisa de atenção', amarelo: 'Existe, mas depende de pessoas', verde: 'Estruturado' };
+const CURTO = { atracao: 'Atração', resposta: 'Primeira resposta', orcamento: 'Orçamento', fechamento: 'Fechamento', numeros: 'Números', equipe: 'Equipe' };
+
+function funilSvg(r) {
+  const cx = 150; let out = '';
+  r.etapas.forEach((e, k) => {
+    const y = 8 + k * 72, wt = 290 - k * 40, wb = wt - 34, cor = COR[e.nivel];
+    const pts = `${cx - wt / 2},${y} ${cx + wt / 2},${y} ${cx + wb / 2},${y + 64} ${cx - wb / 2},${y + 64}`;
+    const icone = e.nivel === 'amarelo' ? '#1B1303' : '#FFFFFF';
+    out += `<polygon points="${pts}" fill="${cor}"/><g transform="translate(${cx - 11},${y + 21}) scale(0.92)" fill="none" stroke="${icone}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[E_ICON[e.id]]}"/></g>
+<line x1="${cx + wt / 2 + 6}" y1="${y + 32}" x2="308" y2="${y + 32}" stroke="#B8A98A" stroke-dasharray="3 4"/>
+<text x="318" y="${y + 28}" font-size="19" font-weight="600" fill="#1B1303">${CURTO[e.id]}</text><text x="318" y="${y + 50}" font-size="15" font-weight="600" fill="${COR_TXT[e.nivel]}">${ROTULO[e.nivel]}</text>`;
+    const vaza = e.nivel === 'vermelho' ? 3 : e.nivel === 'amarelo' ? 1 : 0;
+    for (let v = 0; v < vaza; v++) out += `<circle cx="${cx - wt / 2 - 6 - v * 9}" cy="${y + 34 + v * 6}" r="4" fill="#E8806A"/>`;
+  });
+  return `<svg viewBox="0 0 640 440" style="width:100%;height:auto;display:block;font-family:'Segoe UI',Arial,sans-serif">${out}</svg>`;
+}
+
+function radarSvg(r) {
+  const cx = 230, cy = 168, R = 108, n = r.etapas.length;
+  const pt = (k, f) => { const a = (-90 + k * 360 / n) * Math.PI / 180; return [cx + R * f * Math.cos(a), cy + R * f * Math.sin(a)]; };
+  const poli = (f) => r.etapas.map((_, k) => pt(k, f(k)).map((v) => v.toFixed(1)).join(',')).join(' ');
+  let grade = [0.33, 0.66, 1].map((f) => `<polygon points="${poli(() => f)}" fill="none" stroke="#D9CDB1"/>`).join('');
+  r.etapas.forEach((_, k) => { const [x, y] = pt(k, 1); grade += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#E3D9C2"/>`; });
+  const rot = r.etapas.map((e, k) => { const [x, y] = pt(k, 1.2); const anc = Math.abs(x - cx) < 8 ? 'middle' : x > cx ? 'start' : 'end'; return `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${anc}" font-size="13" font-weight="600" fill="#3F3626">${CURTO[e.id]}</text>`; }).join('');
+  const pontos = r.etapas.map((e, k) => { const [x, y] = pt(k, Math.max(e.pct, 0.06)); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${COR[e.nivel]}" stroke="#FFFFFF" stroke-width="2"/>`; }).join('');
+  return `<svg viewBox="0 0 460 340" style="width:100%;height:auto;display:block;font-family:'Segoe UI',Arial,sans-serif">${grade}<polygon points="${poli(() => 1)}" fill="none" stroke="#C9903D" stroke-width="1.6" stroke-dasharray="5 5"/><polygon points="${poli((k) => Math.max(r.etapas[k].pct, 0.06))}" fill="rgba(215,165,79,0.30)" stroke="#B8862F" stroke-width="2.4" stroke-linejoin="round"/>${pontos}${rot}</svg>`;
+}
+
+function pictograma(q6) {
+  const [solido, faixa] = [[0, 0], [1, 1], [2, 3], [5, 5]][q6 == null ? 0 : q6];
+  let g = '';
+  for (let i = 0; i < 10; i++) {
+    const cor = i < solido ? '#C9903D' : i < solido + faixa ? '#EBCB8E' : '#E3D9C2';
+    g += `<svg viewBox="0 0 20 26" width="26" height="33"><circle cx="10" cy="6" r="4.8" fill="${cor}"/><path d="M2 25c0-6 3.6-10 8-10s8 4 8 10z" fill="${cor}"/></svg>`;
+  }
+  return g;
+}
+
+function medidorDono(q8) {
+  const seg = [['As vendas param', '#D8664F'], ['Caem bastante', '#D7A54F'], ['Continuam normais', '#4CA678']];
+  return `<div style="display:flex;gap:6px;margin-top:10px">${seg.map((s, i) => `<div style="flex:1;text-align:center"><div style="height:12px;border-radius:6px;background:${s[1]};opacity:${q8 === i ? 1 : 0.22}"></div><div style="margin-top:5px;font-size:10px;font-weight:${q8 === i ? 700 : 500};color:${q8 === i ? '#1B1303' : '#8B8068'}">${s[0]}</div></div>`).join('')}</div>`;
+}
+
+function visualPonto(g, ans) {
+  const nv = g.nivel === 'vermelho' ? 0 : g.nivel === 'amarelo' ? 1 : 2, rot = ['Sem processo', 'Informal', 'Estruturado'];
+  const escada = `<div style="flex:1;min-width:0"><div class="cap">ONDE VOCÊ ESTÁ</div><div style="margin-top:20px;display:flex;gap:6px;align-items:flex-end;height:80px">${rot.map((t, i) => `<div style="flex:1;text-align:center"><div style="height:${24 + i * 20}px;border-radius:8px 8px 3px 3px;background:${i <= nv ? COR[g.nivel] : '#EFE7D6'};position:relative">${i === nv ? `<div style="position:absolute;top:-17px;left:0;right:0;font-size:10px;font-weight:700;color:${COR_TXT[g.nivel]}">VOCÊ</div>` : ''}</div></div>`).join('')}</div><div style="display:flex;gap:6px;margin-top:5px">${rot.map((t, i) => `<div style="flex:1;text-align:center;font-size:10px;font-weight:${i === nv ? 700 : 500};color:${i === nv ? '#1B1303' : '#8B8068'}">${t}</div>`).join('')}</div></div>`;
+  let extra = '';
+  if (g.id === 'atracao') {
+    const marc = ans.q2 || [], canais = [['Indicação', P.users, 0], ['Instagram', P.chat, 1], ['Anúncios', P.target, 2], ['Busca ativa', P.user, 3]];
+    extra = `<div style="flex:1;min-width:0"><div class="cap">SEUS CANAIS</div><div style="margin-top:8px;display:flex;gap:8px">${canais.map((c) => { const on = marc.indexOf(c[2]) >= 0; return `<div style="width:60px;text-align:center"><div style="width:40px;height:40px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;background:${on ? '#FBF4E4' : '#F3EEE2'};border:1.5px ${on ? 'solid #D7A54F' : 'dashed #CFC3A8'}">${svg(c[1], 18, on ? '#84590C' : '#BDB296')}</div><div style="margin-top:4px;font-size:10px;font-weight:${on ? 700 : 500};color:${on ? '#1B1303' : '#8B8068'}">${c[0]}</div></div>`; }).join('')}</div></div>`;
+  } else if (g.id === 'resposta') {
+    const pos = ans.q4 == null ? 3 : ans.q4, esq = [8, 36, 68, 94][pos];
+    extra = `<div style="flex:1;min-width:0"><div class="cap">TEMPO ATÉ A 1ª RESPOSTA</div><div style="position:relative;margin-top:26px;height:8px;border-radius:8px;background:linear-gradient(90deg,#4CA678,#D7A54F,#D8664F)"><div style="position:absolute;top:-19px;left:${esq}%;transform:translateX(-50%);font-size:10px;font-weight:700">VOCÊ</div><div style="position:absolute;top:-3px;left:${esq}%;transform:translateX(-50%);width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #1B1303"></div></div><div style="display:flex;justify-content:space-between;margin-top:7px;font-size:10px;color:#6B604C"><span>10 min</span><span>1 hora</span><span>No dia</span><span>?</span></div></div>`;
+  } else if (g.id === 'fechamento') {
+    extra = `<div style="flex:1;min-width:0"><div class="cap">A CADA 10 CONTATOS</div><div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:1px">${pictograma(ans.q6)}</div></div>`;
+  } else if (g.id === 'equipe') {
+    extra = `<div style="flex:1;min-width:0"><div class="cap">SE VOCÊ FICAR 15 DIAS FORA</div>${medidorDono(ans.q8)}</div>`;
+  } else if (g.id === 'orcamento' || g.id === 'numeros') {
+    const q = g.id === 'orcamento' ? Q[4] : Q[6], sel = ans[q.id];
+    extra = `<div style="flex:1;min-width:0"><div class="cap">${g.id === 'orcamento' ? 'DEPOIS DO ORÇAMENTO' : 'ACOMPANHAMENTO'}</div><div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">${q.opcoes.map((o, i) => `<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;font-size:11px;background:${sel === i ? '#FBF4E4' : 'transparent'};border:1px solid ${sel === i ? '#D7A54F' : 'transparent'};color:${sel === i ? '#1B1303' : '#8B8068'};font-weight:${sel === i ? 700 : 500}"><span style="flex:none;width:9px;height:9px;border-radius:50%;background:${sel === i ? COR[g.nivel] : '#DDD2B8'}"></span>${esc(o.t)}</div>`).join('')}</div></div>`;
+  }
+  return `<div style="margin-top:12px;padding:12px 14px;border-radius:10px;background:#FBF8F0;border:1px solid #eadfc4;display:flex;gap:20px;align-items:flex-start">${escada}${extra}</div>`;
+}
+
+// reconstrói as respostas do quiz a partir do que ficou guardado no card
+function lerRespostas(respostas) {
+  const rs = Array.isArray(respostas) ? respostas : [];
+  const pega = (ini) => (rs.find((x) => String(x.pergunta || '').startsWith(ini)) || {}).resposta || '';
+  const ans = {}, cod = pega('Código das respostas');
+  if (cod) {
+    cod.split('|').forEach((p) => {
+      const [k, v] = p.split('=');
+      if (!/^q\d+$/.test(k || '') || v == null || v === '') return;
+      ans[k] = k === 'q2' ? v.split(',').map(Number).filter((n) => n >= 0 && n < 5) : Number(v);
+    });
+  } else {
+    Q.forEach((q) => {   // respostas mais antigas, sem código: procura pelo texto
+      const txt = pega(q.titulo); if (!txt || q.tipo === 'open') return;
+      if (q.tipo === 'multi') ans[q.id] = q.opcoes.map((o, i) => (txt.indexOf(o.t) >= 0 ? i : -1)).filter((i) => i >= 0);
+      else { const i = q.opcoes.findIndex((o) => o.t === txt); if (i >= 0) ans[q.id] = i; }
+    });
+  }
+  return { ans, texto: pega('Se esse problema estivesse resolvido') };
+}
+
+function docHtml(ans, texto, nome, dataTxt) {
+  const r = calcular(ans), verdes = r.etapas.filter((e) => e.nivel === 'verde').length;
+  const verm = r.etapas.filter((e) => e.nivel === 'vermelho').length, amar = r.etapas.filter((e) => e.nivel === 'amarelo').length;
+  const primeiro = esc(String(nome || '').trim().split(/\s+/)[0] || '');
+  const perfilB = ans.q9 === 2;
+  const intro = perfilB
+    ? 'A empresa já tem equipe e parte do processo. O desafio agora é manter o resultado estável e crescer sem depender do dono em cada etapa.'
+    : 'O dono ainda é a peça central das vendas da empresa. Isso é comum em quem vem crescendo, e é também o que mais pede organização para o crescimento continuar.';
+  const q4 = ans.q4 == null ? '' : Q[3].opcoes[ans.q4].t, q6 = ans.q6 == null ? 'Não sei dizer' : Q[5].opcoes[ans.q6].t, q7 = ans.q7 == null ? '' : Q[6].opcoes[ans.q7].t;
+  const num = (v, cor, rot) => `<div class="card" style="border-top:4px solid ${cor};margin:0"><div style="font-size:34px;font-weight:800;line-height:1;color:${cor}">${v}</div><div style="margin-top:6px;font-size:12px">${rot}</div></div>`;
+  const mini = (tit, corpo) => `<div class="card" style="margin:0;flex:1"><div class="cap">${tit}</div>${corpo}</div>`;
+  const garg = r.gargalos.map((g, k) => `<div class="card"><div style="display:flex;align-items:center;gap:10px"><div style="width:34px;height:34px;border-radius:50%;background:#0B0907;display:flex;align-items:center;justify-content:center">${svg(P[E_ICON[g.id]], 18, '#D7A54F')}</div><div style="flex:1"><div class="cap">PONTO ${k + 1}</div><div style="font-size:16px;font-weight:700">${esc(g.nome)}</div></div><div style="font-size:11px;font-weight:700;color:${COR_TXT[g.nivel]}">${ROTULO[g.nivel]}</div></div>
+${visualPonto(g, ans)}<div class="cap" style="margin-top:12px">O QUE FOI RESPONDIDO</div><div style="margin-top:4px;white-space:pre-line">${esc(g.espelho)}</div>
+<div class="cap" style="margin-top:10px">POR QUE ISSO FAZ A VENDA ESCAPAR</div><div style="margin-top:4px">${esc(TEXTOS[g.id][g.nivel])}</div>
+<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#FBF4E4;border:1px solid #eadfc4;font-style:italic;color:#5B3F08">Para pensar: ${esc(TEXTOS[g.id].pergunta)}</div></div>`).join('');
+  const css = `@page{size:A4;margin:11mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font-family:'Segoe UI',Arial,sans-serif;color:#1B1303;background:#fff;font-size:12.5px;line-height:1.5}.cap{font-size:9.5px;letter-spacing:.14em;color:#84590C;font-weight:700}.card{border:1px solid #e4d9bd;border-radius:12px;padding:13px 15px;margin-top:12px;break-inside:avoid;background:#fff}h2{font-size:17px;margin:20px 0 0;break-after:avoid}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Diagnóstico da venda - ${esc(nome)}</title><style>${css}</style></head><body>
+<div style="background:#0B0907;color:#fff;border-radius:14px;padding:20px 22px;display:flex;gap:20px;align-items:center;justify-content:space-between">
+<div><div style="font-size:10px;letter-spacing:.2em;color:#D7A54F;font-weight:700">DIAGNÓSTICO DA VENDA · ${esc(dataTxt)}</div><div style="font-size:23px;font-weight:800;margin-top:8px;line-height:1.2">${esc(nome)}</div><div style="margin-top:8px;color:#D9D0BD;font-size:12px;max-width:430px">${intro}</div></div>
+<div style="text-align:center;flex:none"><div style="font-size:44px;font-weight:800;line-height:1;color:#fff">${verdes}<span style="font-size:20px;color:#D7A54F">/6</span></div><div style="font-size:10px;color:#C9BFA9;margin-top:4px">etapas estruturadas</div></div></div>
+<div class="g3">${num(verdes + '/6', '#23744A', 'etapas já estruturadas')}${num(verm, '#B03F2A', verm === 1 ? 'etapa que precisa de atenção' : 'etapas que precisam de atenção')}${num(amar, '#84590C', amar === 1 ? 'etapa que depende de pessoas' : 'etapas que dependem de pessoas')}</div>
+<h2>O funil da venda</h2><div class="card" style="display:flex;gap:10px;align-items:center"><div style="flex:1.25">${funilSvg(r)}</div><div style="flex:1"><div class="cap" style="text-align:center">HOJE x VENDA ESTRUTURADA</div>${radarSvg(r)}</div></div>
+<h2>Os números</h2>
+<div style="display:flex;gap:10px;margin-top:12px;break-inside:avoid">
+${mini('CONTATOS QUE VIRAM VENDA', `<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:1px">${pictograma(ans.q6)}</div><div style="margin-top:6px;font-size:14px;font-weight:800">${ans.q6 ? esc(q6) + ' em 10' : 'Não sabe dizer'}</div>`)}
+${mini('TEMPO DA 1ª RESPOSTA', `<div style="margin-top:10px;font-size:16px;font-weight:800;line-height:1.3">${esc(q4)}</div>`)}
+${mini('ACOMPANHA OS NÚMEROS', `<div style="margin-top:10px;font-size:16px;font-weight:800;line-height:1.3">${esc(q7)}</div>`)}
+${mini('15 DIAS FORA', medidorDono(ans.q8))}</div>
+<h2>Ordem de prioridade</h2>
+${r.gargalos.length ? `<div style="display:flex;gap:10px;margin-top:12px;break-inside:avoid">${r.gargalos.map((g, k) => `<div style="flex:1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#0B0907"><div style="flex:none;width:34px;height:34px;border-radius:50%;background:${COR[g.nivel]};display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:${g.nivel === 'amarelo' ? '#1B1303' : '#fff'}">${k + 1}</div><div><div style="font-size:13px;font-weight:700;color:#fff;line-height:1.25">${esc(g.nome)}</div><div style="font-size:10.5px;color:#D7A54F">${ROTULO[g.nivel]}</div></div></div>`).join('')}</div><h2>Cada ponto em detalhe</h2>${garg}` : '<p>Nenhuma etapa apareceu como frágil nas respostas.</p>'}
+<div class="card"><div class="cap">A PRIORIDADE DECLARADA</div><div style="margin-top:6px;font-size:13.5px">${ans.q10 == null ? '' : esc(DOR_TEXTO[ans.q10])}</div>${texto ? `<div style="margin-top:10px;font-style:italic;color:#5B3F08">Daqui a 6 meses, nas palavras de ${primeiro}: “${esc(texto)}”</div>` : ''}</div>
+${ans.q1 != null && ans.q1 !== 0 ? '<p style="font-size:11px;color:#6B604C">Atenção: o quiz foi pensado para empresas que vendem por conversa com o cliente. Esta pessoa informou outro formato de venda.</p>' : ''}
+<div style="margin-top:18px;padding-top:10px;border-top:1px solid #e4d9bd;display:flex;justify-content:space-between;font-size:10px;color:#6B604C"><span style="font-weight:800;letter-spacing:.14em;color:#1B1303">MARCELO SALDANHA · ESTRATÉGIA E NEGÓCIOS</span><span>Gerado a partir das respostas do quiz</span></div>
+</body></html>`;
+}
+
+// abre o documento numa aba nova e chama a impressão (no destino "Salvar como PDF")
+function abrir(nome, respostas, dataTxt) {
+  const { ans, texto } = lerRespostas(respostas);
+  const w = window.open('', '_blank');
+  if (!w) return false;
+  w.document.open(); w.document.write(docHtml(ans, texto, nome, dataTxt)); w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* o usuário imprime pelo menu */ } }, 700);
+  return true;
+}
+return { calcular, lerRespostas, docHtml, abrir };
+})();
+/* DG-FIM */
+
+
+// ---------- diagnóstico do quiz, dentro do card ----------
+function quadroQuiz(enviosQuiz, lead) {
+  const ult = enviosQuiz[enviosQuiz.length - 1];
+  const rs = Array.isArray(ult.respostas) ? ult.respostas : [];
+  const pega = (inicio) => (rs.find((x) => String(x.pergunta || '').startsWith(inicio)) || {}).resposta || '';
+  const niveis = pega('Resultado do quiz por etapa').split('; ').map((t) => { const i = t.lastIndexOf(': '); return i > 0 ? [t.slice(0, i), t.slice(i + 2)] : null; }).filter(Boolean);
+  const cor = (t) => /Precisa/.test(t) ? '#d8664f' : /Existe/.test(t) ? '#c98a1e' : /Estruturado/.test(t) ? '#2f8f63' : '#6b7385';
+  let pontos = pega('Pontos de atenção').split(' > ').filter(Boolean);
+  if (!pontos.length && pega('Etapa mais frágil')) pontos = [pega('Etapa mais frágil')];
+  const dor = pega('Maior dor'), consent = pega('Consentimento');
+  const derivadas = ['Resultado do quiz por etapa', 'Pontos de atenção', 'Etapa mais frágil', 'Maior dor no quiz', 'Consentimento', 'Código das respostas'];
+  const todas = rs.filter((x) => !derivadas.some((d) => String(x.pergunta || '').startsWith(d)));
+  const abrirPdf = () => {
+    let ok = false;
+    try { ok = DG.abrir(lead.nome, ult.respostas, fmtDT(ult.enviado_em)); } catch (e) { ok = false; }
+    if (!ok) toast('Não consegui abrir o diagnóstico. Permita pop-ups neste site e tente de novo.');
+  };
+  return [
+    h('div', { class: 'actions', style: 'margin-bottom:8px' }, h('button', { class: 'btn', type: 'button', onclick: abrirPdf, title: 'Abre o diagnóstico final. Na janela de impressão, escolha "Salvar como PDF".' }, '📄 Ver diagnóstico final (PDF)')),
+    h('small', { style: 'color:var(--muted)' }, `Quiz respondido em ${fmtDT(ult.enviado_em)}` + (enviosQuiz.length > 1 ? ` • feito ${enviosQuiz.length} vezes (mostrando o mais recente)` : '')),
+    niveis.length ? h('div', { style: 'margin-top:10px;display:flex;flex-direction:column;gap:6px' },
+      niveis.map(([n, t]) => h('div', { style: 'display:flex;align-items:center;gap:8px' },
+        h('span', { style: 'flex:none;width:10px;height:10px;border-radius:50%;background:' + cor(t) }),
+        h('span', { style: 'flex:1' }, n),
+        h('small', { style: 'font-weight:600;color:' + cor(t) }, t)))) : null,
+    pontos.length ? h('div', { style: 'margin-top:12px' }, h('b', {}, 'Pontos de atenção, em ordem'),
+      h('ol', { style: 'margin:6px 0 0 18px;padding:0' }, pontos.map((p) => h('li', {}, p)))) : null,
+    dor ? h('div', { style: 'margin-top:10px' }, h('b', {}, 'Maior dor: '), dor) : null,
+    h('div', { style: 'margin-top:14px' }, h('b', {}, 'Respostas do quiz')),
+    todas.map((qa) => h('div', { class: 'qa' }, h('small', {}, qa.pergunta), h('div', {}, qa.resposta))),
+    consent ? h('small', { style: 'display:block;margin-top:10px;color:var(--muted)' }, consent) : null,
+  ];
+}
+
 // ---------- card aberto ----------
 async function abrirLead(id) {
   const [lead] = await run(sb.from('leads').select('*').eq('id', id));
@@ -828,6 +1179,7 @@ async function abrirLead(id) {
     sb.from('contatos').select('*').eq('lead_id', id).eq('principal', false).order('criado_em').then((r) => r.error ? [] : (r.data || [])),   // tolerante: se o SQL 31 ainda não foi rodado
     sb.from('dossies').select('*').eq('lead_id', id).order('criado_em', { ascending: false }).limit(1).then((r) => ({ ligado: !r.error, d: (r.data || [])[0] || null })),   // tolerante: só aparece depois do SQL 35
   ]);
+  const enviosApp = envios.filter((e) => e.origem !== 'quiz'), enviosQuiz = envios.filter((e) => e.origem === 'quiz');   // origem só existe depois do SQL 36
   const campo = (rot, el) => h('label', {}, rot, el);
   const secao = (titulo, ...filhos) => h('section', { class: 'sec' }, h('h3', {}, titulo), ...filhos);
 
@@ -960,11 +1312,35 @@ async function abrirLead(id) {
     }) }, '×')));
 
   // --- respostas do formulário
-  const perfil = envios.length
-    ? envios.map((env, i) => h('div', { style: 'margin-top:6px' },
+  const perfil = enviosApp.length
+    ? enviosApp.map((env, i) => h('div', { style: 'margin-top:6px' },
         h('small', { style: 'color:var(--muted)' }, `${i === 0 ? 'Primeiro envio' : 'Preencheu de novo'} • ${fmtDT(env.enviado_em)}`),
         (env.respostas || []).map((qa) => h('div', { class: 'qa' }, h('small', {}, qa.pergunta), h('div', {}, qa.resposta)))))
-    : h('div', { class: 'empty' }, 'Sem respostas guardadas (lead criado à mão ou antes desse recurso).');
+    : h('div', { class: 'empty' }, enviosQuiz.length ? 'Ainda não preencheu a aplicação.' : 'Sem respostas guardadas (lead criado à mão ou antes desse recurso).');
+
+  // --- seções da aplicação e abas (quiz x aplicação)
+  const secoesApp = [
+    dos.d || (dos.ligado && lead.origem === 'Respondi') ? secao('Dossiê do lead', ...quadroDossie(lead, dos.d, {
+      agendar: async () => { await guardar(); closeDialog(); await mover(lead, 'agendada'); },
+      perder: () => encerrarCard('perdida'), envios: enviosApp })) : null,
+    !(dos.d && dos.d.status === 'pronto') && lead.etapa === 'novo' && lead.situacao === 'andamento' && (enviosApp.length || lead.origem !== 'Quiz') ? secao('Aplicação aceita: mensagem pronta', ...quadroAceita(lead)) : null,
+    secao('Perfil do formulário',
+      lead.temperatura ? h('div', { class: 'chips' }, h('span', { class: 'tag ' + TEMP[lead.temperatura][1] }, TEMP[lead.temperatura][0] + (lead.faturamento ? ' • ' + lead.faturamento : ''))) : null,
+      perfil)
+  ];
+  let abasQuizApp = null;
+  if (enviosQuiz.length) {
+    const painelQuiz = h('div', {}, secao('Respostas do quiz', ...quadroQuiz(enviosQuiz, lead)));
+    const painelApp = h('div', {}, ...secoesApp);
+    const bQuiz = h('button', { type: 'button' }, 'Respostas do quiz'), bApp = h('button', { type: 'button' }, 'Respostas da aplicação');
+    const mostrar = (quiz) => {
+      painelQuiz.style.display = quiz ? '' : 'none'; painelApp.style.display = quiz ? 'none' : '';
+      bQuiz.className = 'btn sm' + (quiz ? '' : ' ghost'); bApp.className = 'btn sm' + (quiz ? ' ghost' : '');
+    };
+    bQuiz.addEventListener('click', () => mostrar(true)); bApp.addEventListener('click', () => mostrar(false));
+    mostrar(!enviosApp.length);   // abre na aplicação quando ela existe; senão, no quiz
+    abasQuizApp = h('div', {}, h('div', { class: 'actions', style: 'margin-bottom:10px' }, bQuiz, bApp), painelQuiz, painelApp);
+  }
 
   // --- anotações e histórico mais limpos
   const notasEscritas = notas.filter((a) => a.tipo === 'nota'), eventosAuto = notas.filter((a) => a.tipo !== 'nota');
@@ -1025,13 +1401,7 @@ async function abrirLead(id) {
           eventosAuto.length ? h('details', { class: 'mais' }, h('summary', {}, 'Registro automático (' + eventosAuto.length + ')'),
             h('div', { class: 'tl' }, eventosAuto.map((a) => h('div', {}, fmtDT(a.criado_em), ' — ', a.texto)))) : null)),
       h('div', { class: 'col2' },
-        dos.d || (dos.ligado && lead.origem === 'Respondi') ? secao('Dossiê do lead', ...quadroDossie(lead, dos.d, {
-          agendar: async () => { await guardar(); closeDialog(); await mover(lead, 'agendada'); },
-          perder: () => encerrarCard('perdida'), envios })) : null,
-        !(dos.d && dos.d.status === 'pronto') && lead.etapa === 'novo' && lead.situacao === 'andamento' ? secao('Aplicação aceita: mensagem pronta', ...quadroAceita(lead)) : null,
-        secao('Perfil do formulário',
-          lead.temperatura ? h('div', { class: 'chips' }, h('span', { class: 'tag ' + TEMP[lead.temperatura][1] }, TEMP[lead.temperatura][0] + (lead.faturamento ? ' • ' + lead.faturamento : ''))) : null,
-          perfil),
+        ...(enviosQuiz.length ? [abasQuizApp] : secoesApp),
         secao('Atividades',
           linhasAtiv.length ? linhasAtiv : h('div', { class: 'empty' }, lead.etapa === 'novo' ? 'Nenhuma atividade. Faça o primeiro contato.' : 'Nenhuma atividade agendada.'),
           campo('O que precisa ser feito', oQue),
@@ -1274,8 +1644,8 @@ async function atualizarAvisos(forcar = false) {
 
   // O sino mostra: leads novos do formulário (últimas 48 h), reuniões de hoje e follow-ups que vencem hoje (ou estão atrasados).
   const itens = [], de = (l) => ({ lead: l.id, resp: l.responsavel_id, minha: l.responsavel_id === meu });
-  for (const l of S.leads) if (l.origem === 'Respondi' && Date.now() - new Date(l.criado_em) < 48 * 3600e3)
-    itens.push({ chave: 'novo:' + l.id, quando: l.criado_em, tipo: 'lead', icone: '🆕', texto: 'Lead novo do formulário: ' + l.nome, ...de(l) });
+  for (const l of S.leads) if ((l.origem === 'Respondi' || l.origem === 'Quiz') && Date.now() - new Date(l.criado_em) < 48 * 3600e3)
+    itens.push({ chave: 'novo:' + l.id, quando: l.criado_em, tipo: 'lead', icone: '🆕', texto: (l.origem === 'Quiz' ? 'Lead novo do quiz: ' : 'Lead novo do formulário: ') + l.nome, ...de(l) });
   for (const l of S.leads) if (l.reuniao_em && l.situacao === 'andamento' && diaBR(l.reuniao_em) === hojeStr)
     itens.push({ chave: 'reuniao:' + l.id + ':' + hojeStr, quando: l.reuniao_em, tipo: 'reuniao', icone: '📅', texto: 'Reunião hoje às ' + horaBR(l.reuniao_em) + ' — ' + l.nome, ...de(l) });
   for (const f of (S.fups || [])) {
@@ -1728,7 +2098,7 @@ function tocarAviso() {
 }
 async function verificarLeadsNovos() {
   if (!S.eu || !LN.visto) return;
-  const { data, error } = await sb.from('leads').select('id,nome,criado_em').eq('origem', 'Respondi').gt('criado_em', LN.visto).order('criado_em');
+  const { data, error } = await sb.from('leads').select('id,nome,criado_em').in('origem', ['Respondi', 'Quiz']).gt('criado_em', LN.visto).order('criado_em');
   if (error || !data?.length) return;
   LN.visto = data[data.length - 1].criado_em;
   toast(data.length === 1 ? '🆕 Lead novo no CRM: ' + data[0].nome : '🆕 ' + data.length + ' leads novos no CRM');
